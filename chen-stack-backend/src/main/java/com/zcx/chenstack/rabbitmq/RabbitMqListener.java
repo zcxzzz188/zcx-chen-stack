@@ -1,6 +1,7 @@
 package com.zcx.chenstack.rabbitmq;
 
 import cn.hutool.core.bean.BeanUtil;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.zcx.chenstack.domain.constants.RabbitMQConstants;
 import com.zcx.chenstack.domain.dto.OperationlogMessage;
 import com.zcx.chenstack.domain.dto.WebSocketMessageDto;
@@ -273,6 +274,18 @@ public class RabbitMqListener {
 
             // 插入数据库
             sysOperationlogService.insertOperationlogRecord(operationlog);
+
+            // 日志先落库，公网归属地仅在 MQ 消费线程补充；失败不触发整条日志重试。
+            try {
+                String address = ipUtils.getAddress(operationlog.getIp());
+                if (!java.util.Objects.equals(address, operationlog.getAddress())) {
+                    sysOperationlogService.update(new LambdaUpdateWrapper<SysOperationlog>()
+                            .eq(SysOperationlog::getId, operationlog.getId())
+                            .set(SysOperationlog::getAddress, address));
+                }
+            } catch (Exception e) {
+                log.warn("补充操作日志归属地失败，logId: {}", operationlog.getId(), e);
+            }
 
         } catch (Exception e) {
             log.error("处理操作日志时出现异常，message={}", message, e);

@@ -138,7 +138,7 @@ import { getAllMenuList, getMenuPage, addMenu, updateMenu, deleteMenu, queryMenu
 import { addRoleMenu, getRolesByMenu } from '@/api/role-menu'
 import { getRoleList } from '@/api/role'
 import { icons } from '@/utils/Icon'
-import { formatMenu } from '@/utils/Menu'
+import { filterVisibleMenus, formatMenu } from '@/utils/Menu'
 import { refreshDynamicRoutes } from '@/router'
 
 // 组件
@@ -205,7 +205,7 @@ const pageSize = ref(10)
 const hasSearchConditions = () => !!searchQuery.value.trim()
 
 const applyPageData = (pageData) => {
-  menuList.value = formatMenu(pageData?.data || [])
+  menuList.value = filterVisibleMenus(formatMenu(pageData?.data || []))
   paginatedMenuList.value = menuList.value
   total.value = Number(pageData?.total || 0)
 }
@@ -377,13 +377,15 @@ const handleStatusChange = async (menu, status) => {
   switchLoading.value = true
   try {
     await updateMenu({ id: menu.id, status })
+    menu.status = status
     const routeRefreshSucceeded = await refreshSidebarAndDynamicRoutes()
     if (routeRefreshSucceeded) {
       ElMessage.success(`${actionText}成功`)
     } else {
       ElMessage.warning(`${actionText}成功，但侧边栏和动态路由实时刷新失败，请稍后重试`)
     }
-    return true
+    // 接口结果已写入行状态，阻止列表刷新后的 el-switch 再翻转一次。
+    return false
   } catch (error) {
     ElMessage.error(`${actionText}失败`)
     return false

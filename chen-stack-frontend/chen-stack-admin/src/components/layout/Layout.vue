@@ -172,6 +172,7 @@ import { getMessagesCount, getMessageList, readAdminMessages } from '@/api/messa
 import { changePassword as changePasswordApi } from '@/api/user'
 import { Bell, Message, User } from '@element-plus/icons-vue'
 import { formatTime } from '@/utils/FormatTime'
+import { filterVisibleMenus } from '@/utils/Menu'
 import { onUnmounted } from 'vue'
 
 const LAST_LOGOUT_USERNAME_KEY = 'chen_stack_admin_last_logout_username'
@@ -322,7 +323,7 @@ onMounted(() => {
 })
 
 const menus = computed(() => {
-  return userStore.menus
+  return filterVisibleMenus(userStore.menus)
 })
 
 // 当前激活的菜单

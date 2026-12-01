@@ -63,6 +63,7 @@ public class OperationLogAspect {
      */
     @Around("@annotation(com.zcx.chenstack.aspect.OperationLog)")
     public Object around(ProceedingJoinPoint joinPoint) throws Throwable {
+        long startTime = System.currentTimeMillis();
         // 获取方法签名
         MethodSignature signature = (MethodSignature) joinPoint.getSignature();
         Method method = signature.getMethod();
@@ -162,7 +163,7 @@ public class OperationLogAspect {
         }
 
         try {
-            message.setAddress(StrUtil.blankToDefault(ipUtils.getAddress(), "UNKNOWN"));
+            message.setAddress(ipUtils.getCachedAddress(message.getIp()));
         } catch (Exception e) {
             log.warn("获取请求归属地失败", e);
         }
@@ -176,7 +177,6 @@ public class OperationLogAspect {
             message.setRequestParam("记录失败");
         }
 
-        long startTime = System.currentTimeMillis();
         Object result = null;
         Integer status = OperationStatusEnum.SUCCESS.getCode();
         String exceptionMsg = null;

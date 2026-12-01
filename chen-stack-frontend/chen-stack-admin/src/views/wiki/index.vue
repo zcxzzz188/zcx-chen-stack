@@ -5,9 +5,6 @@
         <KeywordSearch v-model="sourceQuery" :label="section === 'jobs' ? '整理材料' : '来源标题'" :placeholder="section === 'jobs' ? '搜索已授权材料' : '搜索来源标题'" width="260px" @search="searchSources" />
         <SearchButtons @search="searchSources" @reset="resetSources" />
       </template>
-      <template v-if="section === 'sources'">
-        <el-button v-if="capabilities.wikiCompile" type="primary" plain :disabled="!selectedSources.length || busy" @click="goToTasks">AI整理选中知识</el-button>
-      </template>
       <template v-if="section === 'pages'">
         <KeywordSearch v-model="pageQuery" label="知识名称" placeholder="搜索知识名称或正文" width="260px" @search="searchPages" />
         <SearchButtons @search="searchPages" @reset="resetPages" />
@@ -30,14 +27,13 @@
         <div v-if="affected.length" class="affected">
           <h3>待更新主题</h3>
           <p class="hint">重新检查并授权当前来源后，可到AI整理页重新生成知识。</p>
-          <DataTable :data="affected" :show-id="false" :show-create-time="false" :show-actions="false"><el-table-column prop="topic" label="主题" show-overflow-tooltip /><el-table-column label="操作" width="160" header-align="center"><template #default="{ row }"><TableActions show-edit edit-text="重新整理" :disabled="busy || !capabilities.wikiCompile" @edit="useAffected(row)" /></template></el-table-column></DataTable>
+          <DataTable :data="affected" :show-id="false" :show-create-time="false" :show-actions="false"><el-table-column prop="topic" label="主题" show-overflow-tooltip /></DataTable>
         </div>
       </section>
       <section v-if="section === 'jobs'">
         <el-card shadow="never" class="compile-card">
           <template #header>选择知识并交给AI整理</template>
           <p class="hint">选择已核验授权的材料，AI将生成草稿。草稿经人工审核发布后，才能供小辰使用。</p>
-          <div class="toolbar"><el-button @click="router.push('/ai/sources')">管理来源</el-button></div>
           <el-select v-model="selectedSnapshotIds" multiple placeholder="选择已授权的知识材料（最多16份）" class="source-picker"><el-option v-for="source in authorizedSources" :key="source.snapshotId" :label="source.title" :value="source.snapshotId" /></el-select>
           <Pagination v-model:current-page="sourcePageNumber" :total="sourcePage.total" :page-size="12" layout="total, prev, pager, next, jumper" aria-label="来源材料分页" @current-change="perform(loadSources)" />
           <div class="selected-sources"><el-tag v-for="source in selectedSources" :key="source.snapshotId" size="small" closable @close="selectSource(source)">{{ source.title }}</el-tag><span v-if="!selectedSources.length" class="hint">先选择已授权材料；没有合适材料时到“知识来源”检查并授权</span></div>
@@ -185,10 +181,9 @@ import { readableWikiMarkdown as readableMarkdown } from '@/utils/wikiPresentati
 import { wikiApi } from '@/api/wiki'
 import { knowledgeApi } from '@/api/knowledge'
 import { formatKnowledgeTime } from '@/utils/aiPresentation'
-import { useRouter, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
 
 const props = defineProps({ section: { type: String, default: 'sources' } })
-const router = useRouter()
 const route = useRoute()
 const sectionInfo = computed(() => ({ sources: { title: '知识来源' }, jobs: { title: '智能整理' }, pages: { title: 'Wiki页面' } }[props.section]))
 const capabilities = ref({})
@@ -250,7 +245,6 @@ let poll
 let disposed = false
 
 function sourceType(type) { return { ARTICLE: '文章', PLATFORM_HELP: '平台帮助', KNOWLEDGE_DOC: '知识文档', PRODUCT_CAPABILITY: '产品说明', KNOWLEDGE: '知识文档' }[type] || '知识材料' }
-function goToTasks() { return router.push({ path: '/ai/tasks', query: { sources: selectedSources.value.map((source) => source.snapshotId).join(','), ...(topicInput.value ? { topic: topicInput.value } : {}) }, state: { knowledgeSources: selectedSources.value.map(({ snapshotId, title, active }) => ({ snapshotId, title, active })) } }) }
 function jobStatus(state) {
   return { QUEUED: '等待整理', RUNNING: '整理中', DRAFT_READY: '草稿已生成', FAILED: '整理未完成', CANCELLED: '已取消', INVALIDATED: '来源已失效' }[state] || '状态未知'
 }
@@ -369,7 +363,6 @@ async function revoke(source) {
   return perform(async () => { await wikiApi.revoke({ type: source.type, id: source.id }); selectedSources.value = selectedSources.value.filter((item) => item.type !== source.type || item.id !== source.id); await loadSources() }, '来源授权已撤销')
 }
 function findAffected(source) { return perform(async () => { affected.value = (await wikiApi.affected({ type: source.type, id: source.id })).data; if (!affected.value.length) ElMessage.info('此来源暂无受影响主题') }) }
-function useAffected(target) { topicInput.value = target.topic; return goToTasks() }
 function compile() {
   return perform(async () => {
     const topics = topicInput.value.split('\n').map((value) => value.trim()).filter(Boolean)

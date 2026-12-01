@@ -28,6 +28,16 @@ function dialogButton(text) { return [...document.body.querySelectorAll('button'
 function dialogButtonIn(dialog, text) { return [...dialog.querySelectorAll('button')].find((item) => item.textContent.trim() === text) }
 
 describe('Wiki 管理端（合成 API 数据）', () => {
+  it('保留 Wiki 页面与查询，移除通向已退役来源和整理入口的跳转', async () => {
+    await open('pages')
+    expect(wrapper.text()).toContain('Wiki页面')
+    expect(wikiApi.pages).toHaveBeenCalled()
+    await open('jobs')
+    expect(button('管理来源')).toBeUndefined()
+    await open('sources')
+    expect(button('AI整理选中知识')).toBeUndefined()
+    expect(wikiApi.sources).toHaveBeenCalled()
+  })
   it('按任务填充编译标题与摘要，保留手工摘要并要求确认改动后的正文', async () => {
     const second = { ...job, requestId: 'synthetic-wiki-2' }
     const markdown = '## AI 编译标题\n\n缓存默认保留 60 秒。'

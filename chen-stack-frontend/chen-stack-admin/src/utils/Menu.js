@@ -1,3 +1,10 @@
+const hiddenLogMenuPaths = new Set(['/system/loginLog', '/system/visitorLog', '/system/operationLog'])
+
+// 仅过滤展示数据，原始菜单仍用于生成动态路由。
+export const filterVisibleMenus = (menus) => menus
+  .filter((menu) => !hiddenLogMenuPaths.has(menu.path))
+  .map((menu) => (Array.isArray(menu.children) ? { ...menu, children: filterVisibleMenus(menu.children) } : menu))
+
 export const formatMenu = (menuList) => {
   // 检查菜单列表是否存在且不为空
   if (!menuList || !Array.isArray(menuList) || menuList.length === 0) {

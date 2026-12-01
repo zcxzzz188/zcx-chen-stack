@@ -1,258 +1,120 @@
 package com.zcx.chenstack.utils;
 
+import cn.hutool.cache.Cache;
+import cn.hutool.cache.CacheUtil;
+import cn.hutool.core.lang.Validator;
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.http.HttpUtil;
-import cn.hutool.json.JSONException;
+import cn.hutool.http.HttpRequest;
+import cn.hutool.http.HttpResponse;
 import cn.hutool.json.JSONUtil;
 import com.zcx.chenstack.domain.entity.IpDetail;
 import com.zcx.chenstack.domain.result.IpResult;
 import jakarta.servlet.http.HttpServletRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.security.web.util.matcher.IpAddressMatcher;
 import org.springframework.stereotype.Component;
 
-/**
- * 获取IP方法
- *
- * @author zcx
- */
+import java.util.List;
+import java.util.stream.Stream;
+
+/** 客户端 IP 与归属地查询。 */
 @Component
 public class IpUtils {
 
-    private static final Logger log = LoggerFactory.getLogger(IpUtils.class);
+    private static final String UNKNOWN = "未知";
+    private static final String GET_IP_URL = "https://ip9.com.cn/get?ip=";
+    private final Cache<String, String> addressCache = CacheUtil.newLRUCache(4096, 24 * 60 * 60 * 1000L);
 
-    /**
-     * 获取客户端IP
-     *
-     * @return IP地址
-     */
+    // IANA 特殊用途地址不适合查询物理归属地，包括共享、链路本地、文档、基准测试和组播地址。
+    private static final List<IpAddressMatcher> RESERVED_RANGES = Stream.of(
+            "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+            "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
+            "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
+            "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+            "::/96", "64:ff9b:1::/48", "100::/64", "100:0:0:1::/64",
+            "2001:2::/48", "2001:10::/28", "2001:db8::/32", "3fff::/20", "5f00::/16",
+            "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8")
+            .map(IpAddressMatcher::new).toList();
+
     public String getIp() {
         HttpServletRequest request = WebUtils.getRequest();
         if (request == null) {
             return "unknown";
         }
-        String ip = request.getHeader("x-forwarded-for");
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("Proxy-Client-IP");
+        String ip = firstIp(request.getHeader("X-Forwarded-For"));
+        if (isUnknown(ip)) {
+            ip = firstIp(request.getHeader("X-Real-IP"));
         }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("X-Forwarded-For");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("WL-Proxy-Client-IP");
-        }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("X-Real-IP");
-        }
-
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
+        if (isUnknown(ip)) {
             ip = request.getRemoteAddr();
         }
-
-        return "0:0:0:0:0:0:0:1".equals(ip) ? "127.0.0.1" : getMultistageReverseProxyIp(ip);
+        return "0:0:0:0:0:0:0:1".equals(ip) ? "127.0.0.1" : ip;
     }
 
-    /**
-     * 从多级反向代理中获得第一个非unknown IP地址
-     *
-     * @param ip 获得的IP地址
-     * @return 第一个非unknown IP地址
-     */
-    private String getMultistageReverseProxyIp(String ip) {
-        // 多级反向代理检测
-        if (ip != null && ip.indexOf(",") > 0) {
-            final String[] ips = ip.trim().split(",");
-            for (String subIp : ips) {
-                if (subIp != null && !isUnknown(subIp.trim())) {
-                    ip = subIp.trim();
-                    break;
-                }
-            }
-        }
-        return ip;
+    private String firstIp(String value) {
+        return value == null ? null : value.split(",", 2)[0].trim();
     }
 
-    /**
-     * 检测给定字符串是否为未知，多用于检测HTTP请求相关
-     *
-     * @param checkString 被检测的字符串
-     * @return 是否未知
-     */
-    private boolean isUnknown(String checkString) {
-        return StrUtil.isBlank(checkString) || "unknown".equalsIgnoreCase(checkString);
+    private boolean isUnknown(String ip) {
+        return StrUtil.isBlank(ip) || "unknown".equalsIgnoreCase(ip);
     }
 
-    /**
-     * 检测IP是否为内网IP或回环地址
-     * 避免对本地IP发起无意义的外部API查询
-     *
-     * @param ip IP地址
-     * @return 是否为内网或回环IP
-     */
-    private boolean isPrivateOrLoopbackIp(String ip) {
-        if (StrUtil.isBlank(ip)) {
+    private boolean isIpLiteral(String ip) {
+        return ip != null && (Validator.isIpv4(ip) || Validator.isIpv6(ip));
+    }
+
+    private boolean isReservedIp(String ip) {
+        if ("192.0.0.9".equals(ip) || "192.0.0.10".equals(ip)) {
             return false;
         }
-        // 127.0.0.0 - 127.255.255.255 (回环地址)
-        if (ip.startsWith("127.")) {
-            return true;
-        }
-        // 10.0.0.0 - 10.255.255.255
-        if (ip.startsWith("10.")) {
-            return true;
-        }
-        // 172.16.0.0 - 172.31.255.255
-        if (ip.startsWith("172.")) {
-            try {
-                int second = Integer.parseInt(ip.split("\\.")[1]);
-                if (second >= 16 && second <= 31) {
-                    return true;
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        // 192.168.0.0 - 192.168.255.255
-        if (ip.startsWith("192.168.")) {
-            return true;
-        }
-        // ::1 (IPv6回环)
-        if ("::1".equals(ip) || "0:0:0:0:0:0:0:1".equals(ip)) {
-            return true;
-        }
-        return false;
+        return RESERVED_RANGES.stream().anyMatch(range -> range.matches(ip));
     }
 
-    private static final String GET_IP_URL = "https://ip9.com.cn/get";
-    private static final String GET_IP_URL1 = "https://ip9.com.cn/get?ip={}";
+    /** 请求线程只读缓存，绝不发起外部请求。 */
+    public String getCachedAddress(String ip) {
+        if (!isIpLiteral(ip)) {
+            return UNKNOWN;
+        }
+        if (isReservedIp(ip)) {
+            return "内网";
+        }
+        return StrUtil.blankToDefault(addressCache.get(ip, false), UNKNOWN);
+    }
 
-    // 发送请求获取IP地址
     public String getAddress() {
-        String address;
-        try {
-            String res = HttpUtil.get(GET_IP_URL);
-            if (StrUtil.isBlank(res)) {
-                log.warn("IP查询服务返回空响应");
-                return "未知地址";
-            }
-
-            // 验证返回内容是否为有效的JSON格式 (防止429限流错误返回HTML)
-            if (!res.trim().startsWith("{")) {
-                return "未知地址";
-            }
-
-            // 解析 ip9.com.cn 返回的 JSON 数据
-            IpResult ipResult = JSONUtil.toBean(res, IpResult.class);
-            if (ipResult == null || ipResult.getData() == null) {
-                return "未知地址";
-            }
-            IpDetail ipDetail = ipResult.getData();
-            if (ipDetail == null) {
-                log.warn("IP详情解析失败");
-                return "未知地址";
-            }
-
-            String isp = ipDetail.getIsp();
-            if ("内网地址".equals(isp) || "回环地址".equals(isp) || "本机网络".equals(isp)) {
-                address = "内网地址";
-            } else {
-                // 安全地处理可能为null的字段
-                String country = StrUtil.nullToEmpty(ipDetail.getCountry());
-                String prov = StrUtil.nullToEmpty(ipDetail.getProv());
-                String city = StrUtil.nullToEmpty(ipDetail.getCity());
-                String area = StrUtil.nullToEmpty(ipDetail.getArea());
-                address = country + "-" + prov + "-" + city + "-" + area;
-            }
-        } catch (Exception e) {
-            
-            address = "未知地址";
-        }
-        return address;
+        return getAddress(getIp());
     }
 
-    // 发送请求获取IP地址
     public String getAddress(String ip) {
-        if (StrUtil.isBlank(ip)) {
-            log.warn("输入IP为空");
-            return "未知地址";
+        if (!isIpLiteral(ip)) {
+            return UNKNOWN;
         }
-
-        // 内网/回环IP不查询外部API，直接返回
-        if (isPrivateOrLoopbackIp(ip)) {
-            return "内网地址";
+        if (isReservedIp(ip)) {
+            return "内网";
         }
-
-        String address;
-        try {
-            String res = HttpUtil.get(StrUtil.format(GET_IP_URL1, ip));
-            if (StrUtil.isBlank(res)) {
-                log.warn("IP查询服务返回空响应，IP: {}", ip);
-                return "未知地址";
-            }
-
-            // 验证返回内容是否为有效的JSON格式（防止429限流错误返回HTML）
-            if (!res.trim().startsWith("{")) {
-                return "未知地址";
-            }
-
-            // 解析 www.ip9.com.cn 返回的 JSON 数据
-            IpResult ipResult = JSONUtil.toBean(res, IpResult.class);
-            if (ipResult == null || ipResult.getData() == null) {
-                log.warn("IP详情解析失败，IP: {}", ip);
-                return "未知地址";
-            }
-            IpDetail ipDetail = ipResult.getData();
-            if (ipDetail == null) {
-                log.warn("IP详情解析失败，IP: {}", ip);
-                return "未知地址";
-            }
-
-            String isp = ipDetail.getIsp();
-            if ("内网地址".equals(isp) || "回环地址".equals(isp) || "本机网络".equals(isp)) {
-                address = "内网地址";
-            } else {
-                // 安全地处理可能为null的字段
-                String country = StrUtil.nullToEmpty(ipDetail.getCountry());
-                String prov = StrUtil.nullToEmpty(ipDetail.getProv());
-                String city = StrUtil.nullToEmpty(ipDetail.getCity());
-                String area = StrUtil.nullToEmpty(ipDetail.getArea());
-                address = country + "-" + prov + "-" + city + "-" + area;
-            }
-        } catch (Exception e) {
-            address = "未知地址"; // 获取IP地址失败 使用默认值
-        }
-        return address;
+        return addressCache.get(ip, false, () -> queryAddress(ip));
     }
 
-    // public static void main(String[] args) throws InterruptedException {
-    // ExecutorService executor = Executors.newFixedThreadPool(8);
-    // executor.execute(() -> {
-
-    // long startTime = System.currentTimeMillis();
-    // int requestCount = 100;
-    // System.out.println("=== 测试开始 ===");
-
-    // IpUtils ipUtils = new IpUtils();
-
-    // for (int i = 0; i < requestCount; i++) {
-    // String ipDetail = ipUtils.getAddress();
-    // System.out.println("Request " + (i + 1) + ": " + ipDetail);
-    // }
-
-    // long endTime = System.currentTimeMillis();
-    // long totalTime = endTime - startTime;
-
-    // System.out.println("\n=== 测试结果 ===");
-    // System.out.println("请求次数: " + requestCount);
-    // System.out.println("总耗时: " + totalTime + " ms");
-    // System.out.println("平均每次请求耗时: " + (totalTime / (double) requestCount) +
-    // "ms");
-    // });
-    // //=== 测试结果 ===
-    // //请求次数: 60
-    // //总耗时: 61098 ms
-    // //平均每次请求耗时: 1018.3 ms
-    // executor.shutdown();
-    // executor.awaitTermination(60, TimeUnit.SECONDS);
-    // }
-
+    String queryAddress(String ip) {
+        try (HttpResponse response = HttpRequest.get(GET_IP_URL + ip)
+                .setConnectionTimeout(1000).setReadTimeout(2000).setFollowRedirects(false).execute()) {
+            String body = response.body();
+            if (!response.isOk() || StrUtil.isBlank(body) || !body.trim().startsWith("{")) {
+                return UNKNOWN;
+            }
+            IpResult result = JSONUtil.toBean(body, IpResult.class);
+            if (result == null || !Integer.valueOf(200).equals(result.getRet()) || result.getData() == null) {
+                return UNKNOWN;
+            }
+            IpDetail detail = result.getData();
+            // 服务未返回所查询的 IP 时不能把出口地址误记为客户端归属地。
+            if (!ip.equalsIgnoreCase(detail.getIp())) {
+                return UNKNOWN;
+            }
+            String address = Stream.of(detail.getCountry(), detail.getProv(), detail.getCity(), detail.getArea())
+                    .filter(StrUtil::isNotBlank).collect(java.util.stream.Collectors.joining("-"));
+            return StrUtil.blankToDefault(address, UNKNOWN);
+        } catch (Exception e) {
+            return UNKNOWN;
+        }
+    }
 }
