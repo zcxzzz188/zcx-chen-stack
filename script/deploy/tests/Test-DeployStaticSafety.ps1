@@ -114,7 +114,6 @@ $inputs = @(
     }
     Get-Item -LiteralPath (Join-Path $repoRoot 'Jenkinsfile')
 )
-$backupRoot = "D:\ChenStack-Backups"
 $prodEntry = Join-Path $deployDir 'ChenStackProd.ps1'
 $prodSource = Get-Content -Raw -LiteralPath $prodEntry
 Test-Invariant '正式镜像替换限制为后端且校验前后镜像' (
@@ -125,7 +124,6 @@ Test-Invariant '正式镜像替换限制为后端且校验前后镜像' (
 $forbiddenPaths = '(?i)(?:\.work[\\/]|[\\/]G[56][\\/]|[A-Z]:[\\/](?![\\/])(?:chenstack|chen-stack|zcx-chen-stack|g[56][\\/]))'
 $violations = foreach ($file in $inputs) {
     $body = [IO.File]::ReadAllText($file.FullName)
-    if ($file.FullName -eq $prodEntry) { $body = $body.Replace($backupRoot, '') }
     if ($body -match $forbiddenPaths) { [IO.Path]::GetRelativePath($repoRoot, $file.FullName) }
 }
 Test-Invariant '正式工程不引用 .work、阶段目录或绝对辰栈源码路径' (@($violations).Count -eq 0) ($violations -join ', ')

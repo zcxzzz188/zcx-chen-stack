@@ -47,7 +47,7 @@ pwsh -NoProfile -File script/deploy/ChenStack.ps1 -Instance prod -Action stop
 pwsh -NoProfile -File script/deploy/ChenStack.ps1 -Instance prod -Action restart
 ```
 
-`up` 启动已有正式容器，缺失时才从固定的本地镜像创建对应容器。`stop` 和 `restart` 只操作后端及两个前端。数据服务保持运行。Compose 不从仓库外加载配置，不拉取镜像，不构建镜像，不创建正式网络或数据卷。操作前核对项目内挂载、外部命名卷和 `D:\ChenStack-Backups`。当前 Redis 和 Qdrant 容器仍读取仓库内的 `.runtime/dev/redis` 和 `script/dev/rag-tls`，清理时须保留这些目录。下次重建对应容器时使用 `.runtime/prod` 内的配置副本。
+`up` 启动已有正式容器，缺失时才从固定的本地镜像创建对应容器。`stop` 和 `restart` 只操作后端及两个前端。数据服务保持运行。Compose 不从仓库外加载配置，不拉取镜像，不构建镜像，不创建正式网络或数据卷。操作前核对项目内挂载、外部命名卷和 `.runtime/backups/ChenStack-Backups`。当前 Redis 和 Qdrant 容器仍读取仓库内的 `.runtime/dev/redis` 和 `script/dev/rag-tls`，清理时须保留这些目录。下次重建对应容器时使用 `.runtime/prod` 内的配置副本。
 
 当前知识库模式下，验证本地候选制品后，可以仅替换后端。两项参数均填完整的本地镜像 ID（`sha256:…`）。
 
