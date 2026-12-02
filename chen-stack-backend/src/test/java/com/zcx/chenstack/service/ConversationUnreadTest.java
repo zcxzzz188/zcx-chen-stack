@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.zcx.chenstack.domain.entity.Conversation;
 import com.zcx.chenstack.domain.entity.PrivateMessage;
+import com.zcx.chenstack.domain.entity.SysUser;
 import com.zcx.chenstack.domain.vo.ConversationVo;
 import com.zcx.chenstack.mapper.ConversationMapper;
 import com.zcx.chenstack.mapper.PrivateMessageMapper;
@@ -38,7 +39,7 @@ class ConversationUnreadTest {
     @BeforeAll
     static void initializeMappings() {
         MybatisConfiguration configuration = new MybatisConfiguration();
-        for (Class<?> type : List.of(Conversation.class, PrivateMessage.class)) {
+        for (Class<?> type : List.of(Conversation.class, PrivateMessage.class, SysUser.class)) {
             TableInfoHelper.initTableInfo(new MapperBuilderAssistant(configuration, "conversation-unread-test"), type);
         }
     }
@@ -58,7 +59,7 @@ class ConversationUnreadTest {
         when(conversations.selectList(any(Wrapper.class))).thenReturn(List.of(conversation));
         when(messages.selectMaps(any(Wrapper.class)))
                 .thenReturn(List.of(Map.of("from_user_id", 7, "unread_count", 2L)));
-        when(users.selectBatchIds(anyCollection())).thenReturn(List.of());
+        when(users.selectList(any(Wrapper.class))).thenReturn(List.of(new SysUser().setId(7)));
         when(redis.batchGetUserOnlineStatus(anyList())).thenReturn(Map.of());
         List<ConversationVo> result = service.getConversationList(8);
         assertEquals(2, result.getFirst().getUnreadCount());
